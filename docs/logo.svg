@@ -1,0 +1,120 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" width="400" height="400">
+  <defs>
+    <!-- Background gradient -->
+    <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" style="stop-color:#0f172a;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#1e293b;stop-opacity:1" />
+    </linearGradient>
+
+    <!-- Accent gradient for the wave -->
+    <linearGradient id="waveGrad" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" style="stop-color:#38bdf8;stop-opacity:1" />
+      <stop offset="50%" style="stop-color:#818cf8;stop-opacity:1" />
+      <stop offset="100%" style="stop-color:#38bdf8;stop-opacity:1" />
+    </linearGradient>
+
+    <!-- Glow filter for the wave -->
+    <filter id="glow" x="-20%" y="-20%" width="140%" height="140%">
+      <feGaussianBlur stdDeviation="4" result="coloredBlur"/>
+      <feMerge>
+        <feMergeNode in="coloredBlur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Subtle glow for the ring -->
+    <filter id="ringGlow" x="-10%" y="-10%" width="120%" height="120%">
+      <feGaussianBlur stdDeviation="2" result="blur"/>
+      <feMerge>
+        <feMergeNode in="blur"/>
+        <feMergeNode in="SourceGraphic"/>
+      </feMerge>
+    </filter>
+
+    <!-- Clip for wave inside circle -->
+    <clipPath id="circleClip">
+      <circle cx="200" cy="200" r="148"/>
+    </clipPath>
+  </defs>
+
+  <!-- Outer circle background -->
+  <circle cx="200" cy="200" r="180" fill="url(#bgGrad)" />
+
+  <!-- Outer ring -->
+  <circle cx="200" cy="200" r="176" fill="none" stroke="#334155" stroke-width="1.5" />
+  <circle cx="200" cy="200" r="168" fill="none" stroke="#1e3a5f" stroke-width="0.5" />
+
+  <!-- Inner decorative ring -->
+  <circle cx="200" cy="200" r="152" fill="none" stroke="#38bdf8" stroke-width="1" opacity="0.3" filter="url(#ringGlow)" />
+
+  <!-- Grid lines (vertical) clipped to inner circle -->
+  <g clip-path="url(#circleClip)" opacity="0.12" stroke="#64748b" stroke-width="0.8">
+    <line x1="80"  y1="52" x2="80"  y2="348" />
+    <line x1="120" y1="52" x2="120" y2="348" />
+    <line x1="160" y1="52" x2="160" y2="348" />
+    <line x1="200" y1="52" x2="200" y2="348" />
+    <line x1="240" y1="52" x2="240" y2="348" />
+    <line x1="280" y1="52" x2="280" y2="348" />
+    <line x1="320" y1="52" x2="320" y2="348" />
+  </g>
+
+  <!-- Grid lines (horizontal) clipped to inner circle -->
+  <g clip-path="url(#circleClip)" opacity="0.12" stroke="#64748b" stroke-width="0.8">
+    <line x1="52" y1="120" x2="348" y2="120" />
+    <line x1="52" y1="160" x2="348" y2="160" />
+    <line x1="52" y1="200" x2="348" y2="200" />
+    <line x1="52" y1="240" x2="348" y2="240" />
+    <line x1="52" y1="280" x2="348" y2="280" />
+  </g>
+
+  <!-- Nominal 50 Hz reference line -->
+  <line x1="60" y1="200" x2="340" y2="200" stroke="#475569" stroke-width="1" stroke-dasharray="6,4" clip-path="url(#circleClip)" opacity="0.5" />
+
+  <!-- Frequency sine wave (the hero element) -->
+  <path d="M 55 200
+           C 80 200, 85 130, 110 130
+           C 135 130, 135 200, 155 200
+           C 175 200, 180 270, 200 270
+           C 220 270, 225 200, 245 200
+           C 265 200, 268 145, 290 145
+           C 312 145, 310 200, 345 200"
+        fill="none"
+        stroke="url(#waveGrad)"
+        stroke-width="3.5"
+        stroke-linecap="round"
+        filter="url(#glow)"
+        clip-path="url(#circleClip)" />
+
+  <!-- Correction indicator: small upward arrow at the deviation point -->
+  <g clip-path="url(#circleClip)" filter="url(#glow)">
+    <!-- Arrow stem -->
+    <line x1="200" y1="258" x2="200" y2="228" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" />
+    <!-- Arrow head -->
+    <polyline points="192,236 200,224 208,236" fill="none" stroke="#34d399" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" />
+  </g>
+
+  <!-- Small data point dots on the wave -->
+  <g clip-path="url(#circleClip)" opacity="0.7">
+    <circle cx="110" cy="130" r="3" fill="#38bdf8" />
+    <circle cx="200" cy="270" r="3" fill="#818cf8" />
+    <circle cx="290" cy="145" r="3" fill="#38bdf8" />
+  </g>
+
+  <!-- "50 Hz" label near the nominal line -->
+  <text x="335" y="195" font-family="'SF Mono', 'Fira Code', 'JetBrains Mono', monospace" font-size="9" fill="#64748b" text-anchor="end" clip-path="url(#circleClip)">50 Hz</text>
+
+  <!-- GFS text at bottom of circle -->
+  <text x="200" y="340" font-family="'Inter', 'Segoe UI', system-ui, sans-serif" font-size="22" font-weight="700" fill="#e2e8f0" text-anchor="middle" letter-spacing="8">GFS</text>
+
+  <!-- Subtle corner accents (tick marks on the ring) -->
+  <g stroke="#38bdf8" stroke-width="1.5" opacity="0.4">
+    <!-- Top -->
+    <line x1="200" y1="22" x2="200" y2="32" />
+    <!-- Bottom -->
+    <line x1="200" y1="368" x2="200" y2="378" />
+    <!-- Left -->
+    <line x1="22" y1="200" x2="32" y2="200" />
+    <!-- Right -->
+    <line x1="368" y1="200" x2="378" y2="200" />
+  </g>
+</svg>
