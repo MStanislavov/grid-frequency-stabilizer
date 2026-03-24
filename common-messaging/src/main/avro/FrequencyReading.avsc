@@ -1,0 +1,33 @@
+{
+  "type": "record",
+  "name": "FrequencyReading",
+  "namespace": "com.gridstabilizer.messaging.avro",
+  "doc": "A single frequency measurement from a grid sensor.",
+  "fields": [
+    {
+      "name": "readingId",
+      "type": "string",
+      "doc": "Unique identifier for this reading (UUID)."
+    },
+    {
+      "name": "sensorId",
+      "type": "string",
+      "doc": "Identifier of the sensor that produced this reading."
+    },
+    {
+      "name": "frequencyHz",
+      "type": "double",
+      "doc": "Measured grid frequency in Hertz."
+    },
+    {
+      "name": "timestampMs",
+      "type": "long",
+      "doc": "Epoch milliseconds when the reading was taken."
+    },
+    {
+      "name": "correlationId",
+      "type": "string",
+      "doc": "Correlation ID for distributed tracing."
+    }
+  ]
+}

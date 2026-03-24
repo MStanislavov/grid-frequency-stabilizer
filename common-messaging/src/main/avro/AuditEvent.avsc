@@ -1,0 +1,49 @@
+{
+  "type": "record",
+  "name": "AuditEvent",
+  "namespace": "com.gridstabilizer.messaging.avro",
+  "doc": "An immutable audit record capturing a system event (reading, decision, or applied action).",
+  "fields": [
+    {
+      "name": "eventId",
+      "type": "string",
+      "doc": "Unique identifier for this audit event (UUID)."
+    },
+    {
+      "name": "eventType",
+      "type": {
+        "type": "enum",
+        "name": "EventType",
+        "symbols": [
+          "FREQUENCY_READING",
+          "CORRECTION_COMPUTED",
+          "CORRECTION_APPLIED",
+          "CORRECTION_DUPLICATE",
+          "DLQ_ROUTED",
+          "DLQ_REPLAYED"
+        ]
+      },
+      "doc": "The type of event being recorded."
+    },
+    {
+      "name": "sourceService",
+      "type": "string",
+      "doc": "Name of the service that generated this event."
+    },
+    {
+      "name": "correlationId",
+      "type": "string",
+      "doc": "Domain-level correlation ID linking related events."
+    },
+    {
+      "name": "payload",
+      "type": "string",
+      "doc": "JSON-encoded event payload containing the full event details."
+    },
+    {
+      "name": "timestampMs",
+      "type": "long",
+      "doc": "Epoch milliseconds when the event occurred."
+    }
+  ]
+}

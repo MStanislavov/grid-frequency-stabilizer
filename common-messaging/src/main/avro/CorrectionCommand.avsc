@@ -1,0 +1,53 @@
+{
+  "type": "record",
+  "name": "CorrectionCommand",
+  "namespace": "com.gridstabilizer.messaging.avro",
+  "doc": "A corrective action computed by the control orchestrator for a specific time window.",
+  "fields": [
+    {
+      "name": "correctionId",
+      "type": "string",
+      "doc": "Unique identifier for this correction, derived deterministically from the window. Used as the idempotency key."
+    },
+    {
+      "name": "windowStart",
+      "type": "long",
+      "doc": "Epoch milliseconds marking the start of the control window."
+    },
+    {
+      "name": "windowEnd",
+      "type": "long",
+      "doc": "Epoch milliseconds marking the end of the control window."
+    },
+    {
+      "name": "averageFrequencyHz",
+      "type": "double",
+      "doc": "Average frequency observed during the window."
+    },
+    {
+      "name": "deviationHz",
+      "type": "double",
+      "doc": "Deviation from nominal frequency (nominal - average)."
+    },
+    {
+      "name": "correctionMagnitude",
+      "type": "double",
+      "doc": "Computed correction magnitude (proportional gain * deviation). Positive = increase output, negative = decrease."
+    },
+    {
+      "name": "readingCount",
+      "type": "int",
+      "doc": "Number of readings aggregated in this window."
+    },
+    {
+      "name": "correlationId",
+      "type": "string",
+      "doc": "Domain-level correlation ID (window-based) for tracing."
+    },
+    {
+      "name": "timestampMs",
+      "type": "long",
+      "doc": "Epoch milliseconds when the correction was computed."
+    }
+  ]
+}
