@@ -331,4 +331,4 @@ timestampMs      long        Epoch ms of event
 
 ## License
 
-This project is provided as a reference architecture and portfolio demonstration.
+MIT
