@@ -1,0 +1,263 @@
+services:
+
+  # ── Kafka (KRaft mode, no Zookeeper) ─────────────────────────────
+  kafka:
+    image: confluentinc/cp-kafka:${CONFLUENT_VERSION:-8.2.0}
+    hostname: kafka
+    container_name: gfs-kafka
+    ports:
+      - "9092:9092"
+      - "9101:9101"
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_LISTENERS: PLAINTEXT://0.0.0.0:9092,CONTROLLER://0.0.0.0:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      CLUSTER_ID: "GFS-kafka-cluster-0001"
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_LOG_RETENTION_HOURS: 168  # 7 days — aligns with idempotency TTL
+      KAFKA_JMX_PORT: 9101
+      KAFKA_JMX_HOSTNAME: kafka
+    volumes:
+      - kafka-data:/var/lib/kafka/data
+    healthcheck:
+      test: ["CMD", "kafka-broker-api-versions", "--bootstrap-server", "kafka:9092"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+
+  # ── Schema Registry ──────────────────────────────────────────────
+  schema-registry:
+    image: confluentinc/cp-schema-registry:${CONFLUENT_VERSION:-8.2.0}
+    hostname: schema-registry
+    container_name: gfs-schema-registry
+    depends_on:
+      kafka:
+        condition: service_healthy
+    ports:
+      - "8081:8081"
+    environment:
+      SCHEMA_REGISTRY_HOST_NAME: schema-registry
+      SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS: kafka:9092
+      SCHEMA_REGISTRY_LISTENERS: http://0.0.0.0:8081
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8081/subjects"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ── Kafka Connect (Debezium CDC) ─────────────────────────────────
+  kafka-connect:
+    image: quay.io/debezium/connect:${DEBEZIUM_VERSION:-3.4}
+    hostname: kafka-connect
+    container_name: gfs-kafka-connect
+    depends_on:
+      kafka:
+        condition: service_healthy
+      schema-registry:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    ports:
+      - "8083:8083"
+    environment:
+      BOOTSTRAP_SERVERS: kafka:9092
+      GROUP_ID: gfs-connect-cluster
+      CONFIG_STORAGE_TOPIC: _connect-configs
+      OFFSET_STORAGE_TOPIC: _connect-offsets
+      STATUS_STORAGE_TOPIC: _connect-status
+      CONFIG_STORAGE_REPLICATION_FACTOR: 1
+      OFFSET_STORAGE_REPLICATION_FACTOR: 1
+      STATUS_STORAGE_REPLICATION_FACTOR: 1
+      KEY_CONVERTER: io.confluent.connect.avro.AvroConverter
+      VALUE_CONVERTER: io.confluent.connect.avro.AvroConverter
+      CONNECT_KEY_CONVERTER_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+      CONNECT_VALUE_CONVERTER_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8083/connectors"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  # ── PostgreSQL ───────────────────────────────────────────────────
+  postgres:
+    image: postgres:17
+    hostname: postgres
+    container_name: gfs-postgres
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: gridstabilizer
+      POSTGRES_USER: gfs
+      POSTGRES_PASSWORD: gfs-secret
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./postgres/init.sql:/docker-entrypoint-initdb.d/01-init.sql
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=logical"  # Required for Debezium CDC
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U gfs -d gridstabilizer"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ── OpenTelemetry Collector ──────────────────────────────────────
+  otel-collector:
+    image: otel/opentelemetry-collector-contrib:latest
+    hostname: otel-collector
+    container_name: gfs-otel-collector
+    ports:
+      - "4317:4317"   # OTLP gRPC
+      - "4318:4318"   # OTLP HTTP
+      - "8888:8888"   # Collector metrics
+    volumes:
+      - ./otel/otel-collector-config.yml:/etc/otelcol-contrib/config.yaml
+    depends_on:
+      - tempo
+      - loki
+      - prometheus
+
+  # ── Prometheus ───────────────────────────────────────────────────
+  prometheus:
+    image: prom/prometheus:latest
+    hostname: prometheus
+    container_name: gfs-prometheus
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+      - prometheus-data:/prometheus
+
+  # ── Tempo (Distributed Tracing) ─────────────────────────────────
+  tempo:
+    image: grafana/tempo:latest
+    hostname: tempo
+    container_name: gfs-tempo
+    ports:
+      - "3200:3200"   # Tempo query API
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./tempo/tempo.yml:/etc/tempo.yml
+      - tempo-data:/var/tempo
+
+  # ── Loki (Log Aggregation) ──────────────────────────────────────
+  loki:
+    image: grafana/loki:latest
+    hostname: loki
+    container_name: gfs-loki
+    ports:
+      - "3100:3100"
+    command: ["-config.file=/etc/loki/loki.yml"]
+    volumes:
+      - ./loki/loki.yml:/etc/loki/loki.yml
+      - loki-data:/loki
+
+  # ── Grafana (Dashboards) ────────────────────────────────────────
+  grafana:
+    image: grafana/grafana:latest
+    hostname: grafana
+    container_name: gfs-grafana
+    ports:
+      - "3000:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning
+      - grafana-data:/var/lib/grafana
+    depends_on:
+      - prometheus
+      - tempo
+      - loki
+
+  # ── Application Services (uncomment when built) ─────────────────
+  # frequency-sensor:
+  #   build: ../frequency-sensor
+  #   container_name: gfs-frequency-sensor
+  #   depends_on:
+  #     kafka:
+  #       condition: service_healthy
+  #     schema-registry:
+  #       condition: service_healthy
+  #   environment:
+  #     SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  #     SPRING_KAFKA_PROPERTIES_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+  #     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+  # control-orchestrator:
+  #   build: ../control-orchestrator
+  #   container_name: gfs-control-orchestrator
+  #   ports:
+  #     - "8080:8080"
+  #   depends_on:
+  #     kafka:
+  #       condition: service_healthy
+  #     schema-registry:
+  #       condition: service_healthy
+  #     postgres:
+  #       condition: service_healthy
+  #   environment:
+  #     SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  #     SPRING_KAFKA_PROPERTIES_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+  #     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/gridstabilizer?currentSchema=orchestrator
+  #     SPRING_DATASOURCE_USERNAME: gfs
+  #     SPRING_DATASOURCE_PASSWORD: gfs-secret
+  #     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+  # generator-controller:
+  #   build: ../generator-controller
+  #   container_name: gfs-generator-controller
+  #   ports:
+  #     - "8082:8080"
+  #   depends_on:
+  #     kafka:
+  #       condition: service_healthy
+  #     schema-registry:
+  #       condition: service_healthy
+  #     postgres:
+  #       condition: service_healthy
+  #   environment:
+  #     SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  #     SPRING_KAFKA_PROPERTIES_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+  #     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/gridstabilizer?currentSchema=generator
+  #     SPRING_DATASOURCE_USERNAME: gfs
+  #     SPRING_DATASOURCE_PASSWORD: gfs-secret
+  #     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+  # audit-log:
+  #   build: ../audit-log
+  #   container_name: gfs-audit-log
+  #   ports:
+  #     - "8084:8080"
+  #   depends_on:
+  #     kafka:
+  #       condition: service_healthy
+  #     schema-registry:
+  #       condition: service_healthy
+  #     postgres:
+  #       condition: service_healthy
+  #   environment:
+  #     SPRING_KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+  #     SPRING_KAFKA_PROPERTIES_SCHEMA_REGISTRY_URL: http://schema-registry:8081
+  #     SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/gridstabilizer?currentSchema=audit
+  #     SPRING_DATASOURCE_USERNAME: gfs
+  #     SPRING_DATASOURCE_PASSWORD: gfs-secret
+  #     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4317
+
+volumes:
+  kafka-data:
+  postgres-data:
+  prometheus-data:
+  tempo-data:
+  loki-data:
+  grafana-data:
