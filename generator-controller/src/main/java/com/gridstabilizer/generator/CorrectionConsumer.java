@@ -7,14 +7,16 @@ import com.gridstabilizer.messaging.avro.AuditEvent;
 import com.gridstabilizer.messaging.avro.CorrectionCommand;
 import com.gridstabilizer.messaging.avro.EventType;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 @Component
@@ -25,11 +27,11 @@ public class CorrectionConsumer {
 
     private final GeneratorStateRepository stateRepository;
     private final IdempotencyStore idempotencyStore;
-    private final KafkaTemplate<String, AuditEvent> auditTemplate;
+    private final KafkaTemplate<?, ?> auditTemplate;
 
     public CorrectionConsumer(GeneratorStateRepository stateRepository,
                               IdempotencyStore idempotencyStore,
-                              KafkaTemplate<String, AuditEvent> auditTemplate) {
+                              KafkaTemplate<?, ?> auditTemplate) {
         this.stateRepository = stateRepository;
         this.idempotencyStore = idempotencyStore;
         this.auditTemplate = auditTemplate;
@@ -46,14 +48,12 @@ public class CorrectionConsumer {
         CorrelationId.setInMdc(correlationId);
 
         try {
-            // Idempotency check: if this correction ID has already been applied, skip it
             if (!idempotencyStore.checkAndRecord(command.getCorrectionId())) {
                 log.info("Duplicate correction {}, skipping", command.getCorrectionId());
-                publishDuplicateAuditEvent(correlationId, command);
+                publishAuditEvent(EventType.CORRECTION_DUPLICATE, correlationId, command, null);
                 return;
             }
 
-            // Apply the correction to generator state
             GeneratorState state = stateRepository.findById(GENERATOR_ID)
                     .orElseGet(() -> stateRepository.save(new GeneratorState(GENERATOR_ID)));
 
@@ -63,44 +63,36 @@ public class CorrectionConsumer {
             log.info("Applied correction {}: magnitude={}, newOutput={}",
                     command.getCorrectionId(), command.getCorrectionMagnitude(), state.getCurrentOutput());
 
-            publishAppliedAuditEvent(correlationId, command, state);
+            publishAuditEvent(EventType.CORRECTION_APPLIED, correlationId, command, state);
         } finally {
             CorrelationId.clearMdc();
         }
     }
 
-    private void publishAppliedAuditEvent(String correlationId, CorrectionCommand command, GeneratorState state) {
-        var auditEvent = AuditEvent.newBuilder()
-                .setEventId(UUID.randomUUID().toString())
-                .setEventType(EventType.CORRECTION_APPLIED)
-                .setSourceService("generator-controller")
-                .setCorrelationId(correlationId)
-                .setPayload(String.format(
-                        "{\"correctionId\":\"%s\",\"magnitude\":%.4f,\"newOutput\":%.4f,\"totalApplied\":%d}",
+    private void publishAuditEvent(EventType eventType, String correlationId,
+                                   CorrectionCommand command, GeneratorState state) {
+        String payload = state != null
+                ? String.format("{\"correctionId\":\"%s\",\"magnitude\":%.4f,\"newOutput\":%.4f,\"totalApplied\":%d}",
                         command.getCorrectionId(), command.getCorrectionMagnitude(),
-                        state.getCurrentOutput(), state.getTotalCorrectionsApplied()))
-                .setTimestampMs(System.currentTimeMillis())
-                .build();
+                        state.getCurrentOutput(), state.getTotalCorrectionsApplied())
+                : String.format("{\"correctionId\":\"%s\",\"magnitude\":%.4f,\"reason\":\"duplicate\"}",
+                        command.getCorrectionId(), command.getCorrectionMagnitude());
 
-        var auditRecord = new ProducerRecord<>(Topics.AUDIT_EVENTS, correlationId, auditEvent);
-        CorrelationId.writeToHeaders(auditRecord.headers(), correlationId);
-        auditTemplate.send(auditRecord);
-    }
-
-    private void publishDuplicateAuditEvent(String correlationId, CorrectionCommand command) {
         var auditEvent = AuditEvent.newBuilder()
                 .setEventId(UUID.randomUUID().toString())
-                .setEventType(EventType.CORRECTION_DUPLICATE)
+                .setEventType(eventType)
                 .setSourceService("generator-controller")
                 .setCorrelationId(correlationId)
-                .setPayload(String.format(
-                        "{\"correctionId\":\"%s\",\"magnitude\":%.4f,\"reason\":\"duplicate\"}",
-                        command.getCorrectionId(), command.getCorrectionMagnitude()))
+                .setPayload(payload)
                 .setTimestampMs(System.currentTimeMillis())
                 .build();
 
-        var auditRecord = new ProducerRecord<>(Topics.AUDIT_EVENTS, correlationId, auditEvent);
-        CorrelationId.writeToHeaders(auditRecord.headers(), correlationId);
-        auditTemplate.send(auditRecord);
+        var message = MessageBuilder.withPayload(auditEvent)
+                .setHeader(KafkaHeaders.TOPIC, Topics.AUDIT_EVENTS)
+                .setHeader(KafkaHeaders.KEY, correlationId)
+                .setHeader(CorrelationId.HEADER_KEY,
+                        correlationId.getBytes(StandardCharsets.UTF_8))
+                .build();
+        auditTemplate.send(message);
     }
 }

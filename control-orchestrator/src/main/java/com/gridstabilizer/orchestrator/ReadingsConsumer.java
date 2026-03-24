@@ -6,15 +6,17 @@ import com.gridstabilizer.messaging.avro.AuditEvent;
 import com.gridstabilizer.messaging.avro.EventType;
 import com.gridstabilizer.messaging.avro.FrequencyReading;
 import org.apache.kafka.clients.consumer.ConsumerRecord;
-import org.apache.kafka.clients.producer.ProducerRecord;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.kafka.annotation.KafkaListener;
 import org.springframework.kafka.core.KafkaTemplate;
+import org.springframework.kafka.support.KafkaHeaders;
+import org.springframework.messaging.support.MessageBuilder;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 @Component
@@ -26,12 +28,12 @@ public class ReadingsConsumer {
     private final ProportionalController controller;
     private final CorrectionDecisionRepository decisionRepository;
     private final OutboxEventRepository outboxRepository;
-    private final KafkaTemplate<String, AuditEvent> auditTemplate;
+    private final KafkaTemplate<?, ?> auditTemplate;
 
     public ReadingsConsumer(ControlProperties properties,
                             CorrectionDecisionRepository decisionRepository,
                             OutboxEventRepository outboxRepository,
-                            KafkaTemplate<String, AuditEvent> auditTemplate) {
+                            KafkaTemplate<?, ?> auditTemplate) {
         this.windowAggregator = new WindowAggregator(properties.windowDurationMs());
         this.controller = new ProportionalController(properties.proportionalGain(), properties.nominalFrequency());
         this.decisionRepository = decisionRepository;
@@ -74,7 +76,6 @@ public class ReadingsConsumer {
         CorrelationId.setInMdc(correlationId);
 
         try {
-            // Persist the correction decision
             var decision = new CorrectionDecision(
                     correctionId, window.windowStart(), window.windowEnd(),
                     window.averageFrequency(), deviation, correction,
@@ -82,9 +83,6 @@ public class ReadingsConsumer {
             );
             decisionRepository.save(decision);
 
-            // Write to outbox table in the SAME transaction — Debezium CDC will
-            // capture this insert from the Postgres WAL and route it to the
-            // corrections Kafka topic via the EventRouter SMT.
             String outboxPayload = String.format(
                     "{\"correctionId\":\"%s\",\"windowStart\":%d,\"windowEnd\":%d,"
                     + "\"averageFrequencyHz\":%.6f,\"deviationHz\":%.6f,"
@@ -98,7 +96,6 @@ public class ReadingsConsumer {
             var outboxEvent = new OutboxEvent(correctionId, "CorrectionCommand", outboxPayload);
             outboxRepository.save(outboxEvent);
 
-            // Audit event is still published directly (it's not part of the atomicity guarantee)
             publishAuditEvent(correlationId, correctionId, correction, window);
 
             log.info("Window [{}-{}]: {} readings, avgFreq={} Hz, deviation={}, correction={} -> outbox",
@@ -122,8 +119,12 @@ public class ReadingsConsumer {
                 .setTimestampMs(System.currentTimeMillis())
                 .build();
 
-        var auditRecord = new ProducerRecord<>(Topics.AUDIT_EVENTS, correlationId, auditEvent);
-        CorrelationId.writeToHeaders(auditRecord.headers(), correlationId);
-        auditTemplate.send(auditRecord);
+        var message = MessageBuilder.withPayload(auditEvent)
+                .setHeader(KafkaHeaders.TOPIC, Topics.AUDIT_EVENTS)
+                .setHeader(KafkaHeaders.KEY, correlationId)
+                .setHeader(CorrelationId.HEADER_KEY,
+                        correlationId.getBytes(StandardCharsets.UTF_8))
+                .build();
+        auditTemplate.send(message);
     }
 }
