@@ -1,0 +1,23 @@
+type Query {
+    """Find all audit records for a given correlation ID, ordered by timestamp."""
+    auditByCorrelationId(correlationId: String!): [AuditRecord!]!
+
+    """Find audit records by event type, most recent first."""
+    auditByEventType(eventType: String!): [AuditRecord!]!
+
+    """Find audit records within a time range (epoch millis)."""
+    auditByTimeRange(startMs: String!, endMs: String!): [AuditRecord!]!
+
+    """Get a single audit record by its event ID."""
+    auditEvent(eventId: ID!): AuditRecord
+}
+
+type AuditRecord {
+    eventId: ID!
+    eventType: String!
+    sourceService: String!
+    correlationId: String!
+    payload: String!
+    eventTimestamp: String!
+    ingestedAt: String!
+}
