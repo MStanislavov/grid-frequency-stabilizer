@@ -1,0 +1,22 @@
+CLAUDE.md
+specification-requirements.md
+.claude
+
+# Maven
+target/
+
+# IDE
+.idea/
+*.iml
+.vscode/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Docker volumes
+docker/*-data/
+
+# Environment
+.env
+*.env.local
